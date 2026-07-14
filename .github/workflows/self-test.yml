@@ -1,0 +1,12 @@
+name: Self Test
+on: [push]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: iteebz/readme-review@v1
+        id: review
+      - run: |
+          echo "Score: ${{ steps.review.outputs.score }}"
+          echo "Grade: ${{ steps.review.outputs.grade }}"
