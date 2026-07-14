@@ -70,8 +70,9 @@ runs:
           CHECKS="$CHECKS❌ Missing title (# heading)\n"
         fi
 
-        # 4. Has description - first paragraph after title, at least 20 words (10 pts)
-        FIRST_PARA_WORDS=$(echo "$CONTENT" | sed -n '/^#[^#]/,/^$/p' | tail -n +2 | wc -w | tr -d ' ')
+        # 4. Has description - first non-heading paragraph after title, at least 20 words (10 pts)
+        # Skips the blank line after the title (correct Markdown) instead of stopping at it.
+        FIRST_PARA_WORDS=$(echo "$CONTENT" | awk '/^#[^#]/{seen=1;next} seen && NF && !/^#/ {para=para" "$0; found=1; next} found && /^[[:space:]]*$/ {exit} END{print para}' | wc -w | tr -d ' ')
         if [ "$FIRST_PARA_WORDS" -ge 20 ]; then
           SCORE=$((SCORE + 10))
           CHECKS="$CHECKS✅ Has a description ($FIRST_PARA_WORDS words)\n"
@@ -166,12 +167,15 @@ runs:
           echo "## 📖 README Review: $GRADE ($SCORE/100)"
           echo ""
           echo -e "$CHECKS"
-          if [ "$SCORE" -lt 60 ]; then
+          if [ "$SCORE" -ge 90 ]; then
             echo "---"
-            echo "Your README could use some love. A great README is often the difference between a project that gets adopted and one that gets skipped."
-          elif [ "$SCORE" -ge 90 ]; then
+            echo "*Your README is doing its job. Contributors know what they're getting into before they clone.*"
+          elif [ "$SCORE" -ge 60 ]; then
             echo "---"
-            echo "Excellent README! This project is well-documented and inviting to contributors."
+            echo "*Good foundation. The gaps above are the ones that make visitors bounce before they try it.*"
+          else
+            echo "---"
+            echo "*A README this thin loses contributors before they read the first line of code. The checks above are the minimum a stranger needs to trust the project.*"
           fi
           echo "ENDOFREPORT"
         } >> "$GITHUB_ENV"
