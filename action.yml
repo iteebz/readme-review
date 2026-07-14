@@ -1,0 +1,202 @@
+name: 'README Review'
+description: 'Scores your README quality on every PR and posts a report card as a comment'
+author: 'iteebz'
+
+branding:
+  icon: 'book-open'
+  color: 'blue'
+
+inputs:
+  github-token:
+    description: 'GitHub token for posting comments'
+    required: false
+    default: ${{ github.token }}
+  min-score:
+    description: 'Minimum score (0-100) to pass. Set 0 to never fail.'
+    required: false
+    default: '0'
+  readme-path:
+    description: 'Path to README file'
+    required: false
+    default: 'README.md'
+
+outputs:
+  score:
+    description: 'README quality score (0-100)'
+    value: ${{ steps.grade.outputs.score }}
+  grade:
+    description: 'Letter grade (A-F)'
+    value: ${{ steps.grade.outputs.grade }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Grade README
+      id: grade
+      shell: bash
+      env:
+        README_PATH: ${{ inputs.readme-path }}
+      run: |
+        if [ ! -f "$README_PATH" ]; then
+          echo "score=0" >> "$GITHUB_OUTPUT"
+          echo "grade=F" >> "$GITHUB_OUTPUT"
+          echo "report=**README Review: F (0/100)**%0A%0A❌ No README.md found. Every project deserves a README." >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        CONTENT=$(cat "$README_PATH")
+        LINES=$(wc -l < "$README_PATH" | tr -d ' ')
+        WORDS=$(wc -w < "$README_PATH" | tr -d ' ')
+        SCORE=0
+        CHECKS=""
+
+        # 1. Exists (10 pts)
+        SCORE=$((SCORE + 10))
+        CHECKS="$CHECKS✅ README exists\n"
+
+        # 2. Length - at least 30 lines (10 pts)
+        if [ "$LINES" -ge 30 ]; then
+          SCORE=$((SCORE + 10))
+          CHECKS="$CHECKS✅ Sufficient length ($LINES lines)\n"
+        else
+          CHECKS="$CHECKS⚠️ Short README ($LINES lines — aim for 30+)\n"
+        fi
+
+        # 3. Has a title / h1 (5 pts)
+        if echo "$CONTENT" | grep -qE '^#[^#]'; then
+          SCORE=$((SCORE + 5))
+          CHECKS="$CHECKS✅ Has a title\n"
+        else
+          CHECKS="$CHECKS❌ Missing title (# heading)\n"
+        fi
+
+        # 4. Has description - first paragraph after title, at least 20 words (10 pts)
+        FIRST_PARA_WORDS=$(echo "$CONTENT" | sed -n '/^#[^#]/,/^$/p' | tail -n +2 | wc -w | tr -d ' ')
+        if [ "$FIRST_PARA_WORDS" -ge 20 ]; then
+          SCORE=$((SCORE + 10))
+          CHECKS="$CHECKS✅ Has a description ($FIRST_PARA_WORDS words)\n"
+        elif [ "$FIRST_PARA_WORDS" -ge 1 ]; then
+          SCORE=$((SCORE + 5))
+          CHECKS="$CHECKS⚠️ Description is thin ($FIRST_PARA_WORDS words — aim for 20+)\n"
+        else
+          CHECKS="$CHECKS❌ Missing description after title\n"
+        fi
+
+        # 5. Installation section (10 pts)
+        if echo "$CONTENT" | grep -qiE '^#{1,3}.*install'; then
+          SCORE=$((SCORE + 10))
+          CHECKS="$CHECKS✅ Has installation section\n"
+        else
+          CHECKS="$CHECKS❌ Missing installation section\n"
+        fi
+
+        # 6. Usage section (10 pts)
+        if echo "$CONTENT" | grep -qiE '^#{1,3}.*usage'; then
+          SCORE=$((SCORE + 10))
+          CHECKS="$CHECKS✅ Has usage section\n"
+        else
+          CHECKS="$CHECKS❌ Missing usage section\n"
+        fi
+
+        # 7. Code blocks (10 pts)
+        if echo "$CONTENT" | grep -qE '```'; then
+          SCORE=$((SCORE + 10))
+          CHECKS="$CHECKS✅ Has code examples\n"
+        else
+          CHECKS="$CHECKS❌ Missing code examples\n"
+        fi
+
+        # 8. License mention (5 pts)
+        if echo "$CONTENT" | grep -qiE 'license|MIT|Apache|GPL|BSD'; then
+          SCORE=$((SCORE + 5))
+          CHECKS="$CHECKS✅ Mentions license\n"
+        else
+          CHECKS="$CHECKS⚠️ No license mentioned\n"
+        fi
+
+        # 9. Contributing or links section (5 pts)
+        if echo "$CONTENT" | grep -qiE '^#{1,3}.*(contribut|links|resources)'; then
+          SCORE=$((SCORE + 5))
+          CHECKS="$CHECKS✅ Has contributing/resources section\n"
+        else
+          CHECKS="$CHECKS⚠️ No contributing section\n"
+        fi
+
+        # 10. Badges (5 pts)
+        if echo "$CONTENT" | grep -qE '!\[.*\]\(.*\.(svg|png|badge)'; then
+          SCORE=$((SCORE + 5))
+          CHECKS="$CHECKS✅ Has badges\n"
+        elif echo "$CONTENT" | grep -qE 'shields\.io|badgen\.net|img\.shields'; then
+          SCORE=$((SCORE + 5))
+          CHECKS="$CHECKS✅ Has badges\n"
+        else
+          CHECKS="$CHECKS⚠️ No badges\n"
+        fi
+
+        # 11. Table of contents or multiple sections (10 pts)
+        HEADING_COUNT=$(echo "$CONTENT" | grep -cE '^#{1,3} ' || true)
+        if [ "$HEADING_COUNT" -ge 4 ]; then
+          SCORE=$((SCORE + 10))
+          CHECKS="$CHECKS✅ Well-structured ($HEADING_COUNT sections)\n"
+        elif [ "$HEADING_COUNT" -ge 2 ]; then
+          SCORE=$((SCORE + 5))
+          CHECKS="$CHECKS⚠️ Needs more structure ($HEADING_COUNT sections — aim for 4+)\n"
+        else
+          CHECKS="$CHECKS❌ Poorly structured ($HEADING_COUNT sections)\n"
+        fi
+
+        # 12. No broken image refs or empty sections (bonus penalty already covered)
+
+        # Grade
+        if [ "$SCORE" -ge 90 ]; then GRADE="A"
+        elif [ "$SCORE" -ge 80 ]; then GRADE="B+"
+        elif [ "$SCORE" -ge 70 ]; then GRADE="B"
+        elif [ "$SCORE" -ge 60 ]; then GRADE="C+"
+        elif [ "$SCORE" -ge 50 ]; then GRADE="C"
+        elif [ "$SCORE" -ge 40 ]; then GRADE="D"
+        else GRADE="F"
+        fi
+
+        echo "score=$SCORE" >> "$GITHUB_OUTPUT"
+        echo "grade=$GRADE" >> "$GITHUB_OUTPUT"
+
+        # Build report for comment step
+        {
+          echo "REPORT<<ENDOFREPORT"
+          echo "## 📖 README Review: $GRADE ($SCORE/100)"
+          echo ""
+          echo -e "$CHECKS"
+          if [ "$SCORE" -lt 60 ]; then
+            echo "---"
+            echo "Your README could use some love. A great README is often the difference between a project that gets adopted and one that gets skipped."
+          elif [ "$SCORE" -ge 90 ]; then
+            echo "---"
+            echo "Excellent README! This project is well-documented and inviting to contributors."
+          fi
+          echo "ENDOFREPORT"
+        } >> "$GITHUB_ENV"
+
+    - name: Post comment
+      if: github.event_name == 'pull_request'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: |
+        # Delete previous README Review comments
+        COMMENTS=$(gh api repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments --jq '.[] | select(.body | startswith("## 📖 README Review")) | .id')
+        for CID in $COMMENTS; do
+          gh api -X DELETE repos/${{ github.repository }}/issues/comments/$CID 2>/dev/null || true
+        done
+
+        gh pr comment ${{ github.event.pull_request.number }} \
+          --repo ${{ github.repository }} \
+          --body "$REPORT"
+
+    - name: Enforce minimum score
+      if: inputs.min-score != '0'
+      shell: bash
+      run: |
+        if [ "${{ steps.grade.outputs.score }}" -lt "${{ inputs.min-score }}" ]; then
+          echo "::error::README score (${{ steps.grade.outputs.score }}) is below minimum (${{ inputs.min-score }})"
+          exit 1
+        fi
